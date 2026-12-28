@@ -1,0 +1,25 @@
+{
+  "name": "LOOPBOUND — Time-Loop Idle RPG",
+  "short_name": "LOOPBOUND",
+  "description": "16-bit mobile-first time-loop idle RPG with Fourfold Party and Solo Vow modes.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0c162b",
+  "theme_color": "#0c162b",
+  "icons": [
+    {
+      "src": "icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
