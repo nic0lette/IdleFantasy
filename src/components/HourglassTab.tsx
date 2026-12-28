@@ -1,61 +1,23 @@
 import { ECHO_UPGRADES, getEchoUpgradeCost } from '../engine/data/meta';
 import { calculateEchoPreview } from '../engine/prestige';
-import type { EchoUpgradeId, GameMode, ModeSaveState } from '../engine/types';
+import type { EchoUpgradeId, ModeSaveState } from '../engine/types';
 
 interface HourglassTabProps {
   state: ModeSaveState;
-  activeMode: GameMode;
-  onSwitchMode: (mode: GameMode) => void;
   onRewind: (openRedraft: boolean) => void;
   onBuyEchoUpgrade: (id: EchoUpgradeId) => void;
 }
 
 export function HourglassTab({
   state,
-  activeMode,
-  onSwitchMode,
   onRewind,
   onBuyEchoUpgrade,
 }: HourglassTabProps) {
   const preview = calculateEchoPreview(state);
-  const masteryEntries =
-    state.mode === 'party'
-      ? Object.entries(state.meta.classMastery)
-      : Object.entries(state.meta.companionMastery);
+  const masteryEntries = Object.entries(state.meta.companionMastery);
 
   return (
     <div className="scroll-tab">
-      {/* Mode Switcher */}
-      <div className="rpg-panel card">
-        <div className="section-head">
-          <h2 className="section-title">PROTOTYPE MODE</h2>
-          <span className="tag teal">SEPARATE SAVES</span>
-        </div>
-        <div className="mode-switch">
-          <button
-            id="btn-mode-party"
-            type="button"
-            className={`btn btn-sm${activeMode === 'party' ? ' btn-gold' : ''}`}
-            onClick={() => onSwitchMode('party')}
-          >
-            ⚔ Fourfold Party
-          </button>
-          <button
-            id="btn-mode-solo"
-            type="button"
-            className={`btn btn-sm${activeMode === 'solo' ? ' btn-gold' : ''}`}
-            onClick={() => onSwitchMode('solo')}
-          >
-            🛡 Solo Vow
-          </button>
-        </div>
-        <p className="muted-copy">
-          {activeMode === 'party'
-            ? 'FF1 & D&D-inspired 4-hero party. Best played in ATB with Sync Chains & subclass feats.'
-            : 'Zelda-inspired 1 hero + Spirit Companion. Best played in Real-Time with Perfect Parries & Relics.'}
-        </p>
-      </div>
-
       {/* Time Loop Rewind Card */}
       <div className="rpg-panel card">
         <div className="section-head">

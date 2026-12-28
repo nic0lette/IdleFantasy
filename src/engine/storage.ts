@@ -1,4 +1,4 @@
-import { createInitialRootSave, recomputeHeroStats } from './state';
+import { createInitialRootSave, hydrateModeState, recomputeHeroStats } from './state';
 import type { RootSaveData } from './types';
 
 export const SAVE_STORAGE_KEY = 'loopbound_save_v1';
@@ -11,6 +11,9 @@ export function loadSave(): RootSaveData {
     if (!parsed || parsed.version !== 1 || !parsed.slots?.party || !parsed.slots?.solo) {
       return createInitialRootSave();
     }
+    parsed.activeMode = 'solo';
+    hydrateModeState(parsed.slots.party);
+    hydrateModeState(parsed.slots.solo);
     recomputeHeroStats(parsed.slots.party, false);
     recomputeHeroStats(parsed.slots.solo, false);
     return parsed;
@@ -41,6 +44,9 @@ export function importSaveJson(raw: string): RootSaveData | null {
     if (!parsed || parsed.version !== 1 || !parsed.slots?.party || !parsed.slots?.solo) {
       return null;
     }
+    parsed.activeMode = 'solo';
+    hydrateModeState(parsed.slots.party);
+    hydrateModeState(parsed.slots.solo);
     recomputeHeroStats(parsed.slots.party, false);
     recomputeHeroStats(parsed.slots.solo, false);
     return parsed;

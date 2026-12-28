@@ -1,7 +1,7 @@
 {
   "name": "LOOPBOUND — Time-Loop Idle RPG",
   "short_name": "LOOPBOUND",
-  "description": "16-bit mobile-first time-loop idle RPG with Fourfold Party and Solo Vow modes.",
+  "description": "16-bit mobile-first time-loop idle RPG featuring Solo Vow Chain-Break boss combat, Spirit Companions, and offline play.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

@@ -48,9 +48,29 @@ export function getBotActions(state: ModeSaveState, bot: BotKind): PlayerAction[
   }
 
   // 1. Solo Perfect Parry reaction during crimson telegraph window!
-  // During amber windup, ONLY hold Parry (slot 1) — keep attacking with Blade/Relic/Companion!
-  if (state.mode === 'solo' && tele?.inParryWindow && canCastSkill(state, 0, 1)) {
-    actions.push({ type: 'castSkill', unitIndex: 0, skillIndex: 1 });
+  // During amber windup, ONLY hold Parry (slot 1) — keep executing 1->2->3 Chain-Break!
+  if (state.mode === 'solo') {
+    if (tele?.inParryWindow && canCastSkill(state, 0, 1)) {
+      actions.push({ type: 'castSkill', unitIndex: 0, skillIndex: 1 });
+      return actions;
+    }
+    const step = state.comboStep ?? 0;
+    if (step === 2 && canCastSkill(state, 0, 0)) {
+      actions.push({ type: 'castSkill', unitIndex: 0, skillIndex: 0 });
+      return actions;
+    }
+    if (step === 1 && canCastSkill(state, 1, 0)) {
+      actions.push({ type: 'castSkill', unitIndex: 1, skillIndex: 0 });
+      return actions;
+    }
+    if (step === 0 && canCastSkill(state, 0, 2)) {
+      actions.push({ type: 'castSkill', unitIndex: 0, skillIndex: 2 });
+      return actions;
+    }
+    if (state.enemy.staggerTimer > 0 && canCastSkill(state, 0, 0)) {
+      actions.push({ type: 'castSkill', unitIndex: 0, skillIndex: 0 });
+      return actions;
+    }
     return actions;
   }
 

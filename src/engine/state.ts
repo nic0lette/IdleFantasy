@@ -28,6 +28,7 @@ import type {
   RootSaveData,
   SkillDef,
   SkillProgress,
+  SoloCombatStyle,
 } from './types';
 
 // Defaults tuned by headless sim (updated if sim recommends otherwise)
@@ -128,6 +129,8 @@ export function spawnEnemy(
     phase: 1,
     staggerMeter: 0,
     staggerTimer: 0,
+    armorPlates: isBoss ? 3 : 0,
+    maxArmorPlates: isBoss ? 3 : 0,
     telegraph: null,
     statuses: [],
     xpReward: Math.round(def.xpReward * Math.pow(1.45, ascensionLevel)),
@@ -370,6 +373,10 @@ export function createInitialModeState(
   const state: ModeSaveState = {
     mode,
     cadence: getDefaultCadence(mode),
+    soloStyle: 'momentum',
+    comboStep: 0,
+    comboTimer: 0,
+    gcdTimer: 0,
     hasDrafted: false,
     partyClasses,
     companionId,
@@ -423,6 +430,7 @@ export function createInitialModeState(
       skillsCast: 0,
       bossAttempts: 0,
       bossWins: 0,
+      chainsCompleted: 0,
     },
   };
 
@@ -433,7 +441,7 @@ export function createInitialModeState(
 export function createInitialRootSave(now = Date.now()): RootSaveData {
   return {
     version: 1,
-    activeMode: 'party',
+    activeMode: 'solo',
     muted: false,
     slots: {
       party: createInitialModeState('party', now),
@@ -559,6 +567,9 @@ export function resetPartyForBattle(state: ModeSaveState): void {
   state.potionsRemaining = Math.max(state.potionsRemaining, Math.min(2, state.forge.maxPotions));
   state.roomTransitionTimer = 0;
   state.lastOutcome = 'none';
+  state.comboStep = 0;
+  state.comboTimer = 0;
+  state.gcdTimer = 0;
 }
 
 export function selectDungeonRoom(
@@ -588,6 +599,34 @@ export function setCadence(state: ModeSaveState, cadence: CombatCadence): void {
   state.cadence = cadence;
   state.focusSlowTimer = 0;
   state.timeSincePlayerInput = 0;
+}
+
+export function setSoloStyle(state: ModeSaveState, style: SoloCombatStyle): void {
+  state.soloStyle = style;
+  state.comboStep = 0;
+  state.comboTimer = 0;
+  state.gcdTimer = 0;
+  state.heroes.forEach((h) => {
+    h.cooldowns = h.cooldowns.map(() => 0);
+  });
+}
+
+export function hydrateModeState(state: ModeSaveState): void {
+  if (!state.soloStyle) state.soloStyle = 'momentum';
+  if (state.comboStep === undefined) state.comboStep = 0;
+  if (state.comboTimer === undefined) state.comboTimer = 0;
+  if (state.gcdTimer === undefined) state.gcdTimer = 0;
+  if (state.enemy) {
+    if (state.enemy.maxArmorPlates === undefined) {
+      state.enemy.maxArmorPlates = state.enemy.isBoss ? 3 : 0;
+    }
+    if (state.enemy.armorPlates === undefined) {
+      state.enemy.armorPlates = state.enemy.isBoss ? 3 : 0;
+    }
+  }
+  if (state.sessionStats && state.sessionStats.chainsCompleted === undefined) {
+    state.sessionStats.chainsCompleted = 0;
+  }
 }
 
 export function setAutoBattle(state: ModeSaveState, auto: boolean): void {

@@ -10,6 +10,7 @@ interface ActionDeckProps {
   onUsePotion: () => void;
   onToggleAuto: () => void;
   onCycleRelic: () => void;
+  onToggleSoloStyle: () => void;
 }
 
 export function ActionDeck({
@@ -19,6 +20,7 @@ export function ActionDeck({
   onUsePotion,
   onToggleAuto,
   onCycleRelic,
+  onToggleSoloStyle,
 }: ActionDeckProps) {
   const tele = state.enemy.telegraph;
   const hasSetupTag = state.enemy.statuses.some((s) =>
@@ -31,6 +33,8 @@ export function ActionDeck({
     const heroSkills = getUnitSkillDefs(state, hero);
     const compSkill = getUnitSkillDefs(state, comp)[0];
     const relicDef = RELIC_MAP[state.activeRelic];
+    const step = state.comboStep ?? 0;
+    const style = state.soloStyle || 'momentum';
 
     const buttons = [
       {
@@ -39,8 +43,17 @@ export function ActionDeck({
         skillIndex: 0,
         skill: heroSkills[0],
         alert: false,
-        combo: hasSetupTag,
-        label: hero.hp >= hero.maxHp * 0.92 ? 'BEAM READY' : `${heroSkills[0].shortName}`,
+        nextStep: false,
+        megaReady: step === 2,
+        combo: step === 2 || hasSetupTag,
+        label:
+          step === 2
+            ? '3 · BOOM!!'
+            : state.enemy.staggerTimer > 0
+              ? 'STAGGER HIT!'
+              : hero.hp >= hero.maxHp * 0.92
+                ? 'BEAM READY'
+                : `${heroSkills[0].shortName}`,
       },
       {
         id: 'btn-solo-parry',
@@ -48,8 +61,10 @@ export function ActionDeck({
         skillIndex: 1,
         skill: heroSkills[1],
         alert: Boolean(tele?.inParryWindow),
+        nextStep: false,
+        megaReady: false,
         combo: false,
-        label: tele?.inParryWindow ? 'PARRY NOW!' : 'Guard / Parry',
+        label: tele?.inParryWindow ? 'PARRY NOW!' : 'Skip → BOOM!',
       },
       {
         id: 'btn-solo-relic',
@@ -57,8 +72,10 @@ export function ActionDeck({
         skillIndex: 2,
         skill: heroSkills[2],
         alert: Boolean(tele && heroSkills[2].interrupt && !tele.inParryWindow),
+        nextStep: step === 0 && !tele?.inParryWindow,
+        megaReady: false,
         combo: false,
-        label: relicDef.shortName,
+        label: step === 0 ? '1 · PRIME' : relicDef.shortName,
         canSwapRelic: state.meta.unlockedRelics.length > 1,
       },
       {
@@ -67,18 +84,39 @@ export function ActionDeck({
         skillIndex: 0,
         skill: compSkill,
         alert: Boolean(tele && compSkill.interrupt && !tele.inParryWindow),
-        combo: hasSetupTag && Boolean(compSkill.detonatesTags?.length),
-        label: comp.name,
+        nextStep: step === 1 && !tele?.inParryWindow,
+        megaReady: false,
+        combo: step === 1,
+        label: step === 1 ? '2 · CRACK' : comp.name,
       },
     ];
 
     return (
       <div className="rpg-panel action-deck">
         <div className="deck-header">
-          <span className="deck-label">
-            SOLO · {state.cadence.toUpperCase()}
-          </span>
+          <div className="chain-pips" aria-label="Combo Chain">
+            <span className={`chain-pip${step > 0 ? ' done' : step === 0 ? ' active' : ''}`}>
+              1 PRIME
+            </span>
+            <span className="chain-arrow">›</span>
+            <span className={`chain-pip${step > 1 ? ' done' : step === 1 ? ' active' : ''}`}>
+              2 CRACK
+            </span>
+            <span className="chain-arrow">›</span>
+            <span className={`chain-pip${step === 2 ? ' boom' : ''}`}>
+              3 BOOM
+            </span>
+          </div>
           <div className="deck-controls">
+            <button
+              id="btn-solo-style-pill"
+              type="button"
+              className={`style-pill-btn ${style}`}
+              title="Tap to compare Momentum (0% wait) vs Hybrid (bigger peaks)"
+              onClick={onToggleSoloStyle}
+            >
+              {style === 'momentum' ? '⚡ MOM' : '💥 HYB'}
+            </button>
             <button
               id="btn-potion"
               type="button"
@@ -103,6 +141,22 @@ export function ActionDeck({
             const unit = state.heroes[b.unitIndex];
             const ready = canCastSkill(state, b.unitIndex, b.skillIndex);
             const cd = unit.cooldowns[b.skillIndex] || 0;
+            const totalCd =
+              b.unitIndex === 0 && b.skillIndex === 0
+                ? style === 'momentum'
+                  ? 1.8
+                  : 2.9
+                : b.unitIndex === 0 && b.skillIndex === 1
+                  ? style === 'momentum'
+                    ? 2.8
+                    : 3.0
+                  : b.unitIndex === 0 && b.skillIndex === 2
+                    ? style === 'momentum'
+                      ? 2.5
+                      : 4.0
+                    : style === 'momentum'
+                      ? 2.7
+                      : 4.2;
             const showAtbWait =
               state.cadence === 'atb' && b.skill.atbCost > 0 && unit.atb < b.skill.atbCost;
             const showCd =
@@ -114,7 +168,7 @@ export function ActionDeck({
                 key={b.id}
                 id={b.id}
                 type="button"
-                className={`skill-btn${b.alert ? ' parry-alert' : ''}${b.combo ? ' combo-ready' : ''}`}
+                className={`skill-btn${b.alert ? ' parry-alert' : b.megaReady ? ' mega-ready' : b.nextStep ? ' next-step' : b.combo ? ' combo-ready' : ''}`}
                 disabled={!ready}
                 onClick={() => onCastSkill(b.unitIndex, b.skillIndex)}
               >
@@ -131,15 +185,20 @@ export function ActionDeck({
                 )}
                 <span className="skill-icon">{b.skill.icon}</span>
                 <span className="skill-name">{b.skill.name}</span>
-                <span className="skill-sub">
-                  {b.alert
-                    ? 'TAP TO PARRY!'
-                    : b.combo
-                      ? 'DETONATE x1.9'
-                      : b.label}
+                <span
+                  className="skill-sub"
+                  style={{
+                    color: b.megaReady ? '#fff7c2' : b.nextStep ? '#ffe082' : undefined,
+                  }}
+                >
+                  {b.alert ? 'TAP TO PARRY!' : b.label}
                 </span>
                 <span className="skill-role-badge">
-                  {b.skill.roles.slice(0, 2).join(' · ').toUpperCase()}
+                  {b.megaReady
+                    ? style === 'hybrid'
+                      ? 'x1.8 MEGA BOOM!'
+                      : 'x1.4 MEGA BOOM!'
+                    : b.skill.roles.slice(0, 2).join(' · ').toUpperCase()}
                 </span>
                 {showCd && (
                   <>
@@ -147,7 +206,7 @@ export function ActionDeck({
                     <span
                       className="skill-cd-fill"
                       style={{
-                        width: `${Math.max(0, Math.min(100, (1 - cd / Math.max(1, b.skill.cooldown)) * 100))}%`,
+                        width: `${Math.max(0, Math.min(100, (1 - cd / Math.max(1, totalCd)) * 100))}%`,
                       }}
                     />
                   </>

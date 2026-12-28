@@ -9,6 +9,7 @@ import {
   choosePerk,
   createInitialModeState,
   createInitialRootSave,
+  setSoloStyle,
   spawnEnemy,
   upgradeSkill,
 } from '../src/engine/state';
@@ -47,10 +48,11 @@ describe('LOOPBOUND engine determinism & invariants', () => {
     expect(state.heroes[1].atb).toBeLessThan(100);
   });
 
-  test('Solo Perfect Parry cancels boss telegraph and counters hard', () => {
+  test('Solo Perfect Parry cracks 2 armor plates, skips to Step 3 BOOM, and counters hard', () => {
     const state = createInitialModeState('solo', 0);
     state.cadence = 'realtime';
     state.enemy = spawnEnemy(0, 4, 0);
+    expect(state.enemy.armorPlates).toBe(3);
     state.enemy.telegraph = {
       move: {
         id: 'iron_cleave',
@@ -71,9 +73,44 @@ describe('LOOPBOUND engine determinism & invariants', () => {
     const ok = executeSkill(state, 0, 1, fixedRng(0.2));
     expect(ok).toBe(true);
     expect(state.sessionStats.parries).toBe(1);
+    expect(state.enemy.armorPlates).toBe(1);
+    expect(state.comboStep).toBe(2); // Straight to 3·BOOM!
+    expect(state.heroes[0].cooldowns[0]).toBe(0);
     expect(state.enemy.telegraph).toBeNull();
     expect(state.enemy.staggerTimer).toBeGreaterThan(2);
     expect(state.enemy.hp).toBeLessThan(hpBefore);
+  });
+
+  test('Solo 1->2->3 Chain-Break preserves EXPOSE during BOOM and shatters armor plates', () => {
+    const state = createInitialModeState('solo', 0);
+    state.cadence = 'realtime';
+    state.soloStyle = 'hybrid';
+    state.enemy = spawnEnemy(0, 4, 0);
+
+    // Step 1: Relic primes chain (0 -> 1) and cracks 1 plate (3 -> 2)
+    expect(executeSkill(state, 0, 2, fixedRng(0.5))).toBe(true);
+    expect(state.comboStep).toBe(1);
+    expect(state.enemy.armorPlates).toBe(2);
+
+    // Step 2: Companion cracks chain (1 -> 2), snaps Blade ready, cracks plate (2 -> 1)
+    expect(executeSkill(state, 1, 0, fixedRng(0.5))).toBe(true);
+    expect(state.comboStep).toBe(2);
+    expect(state.enemy.armorPlates).toBe(1);
+    expect(state.heroes[0].cooldowns[0]).toBe(0);
+
+    // Step 3: Blade triggers MEGA BOOM with EXPOSE still active during hit!
+    const hpBeforeBoom = state.enemy.hp;
+    expect(executeSkill(state, 0, 0, fixedRng(0.5))).toBe(true);
+    const boomDmg = hpBeforeBoom - state.enemy.hp;
+    expect(boomDmg).toBeGreaterThan(state.heroes[0].atk * 8);
+    expect(state.sessionStats.chainsCompleted).toBe(1);
+    expect(state.comboStep).toBe(0);
+    expect(state.events.some((e) => e.kind === 'megaBoom')).toBe(true);
+
+    // Switching style resets combo & cooldowns cleanly
+    setSoloStyle(state, 'momentum');
+    expect(state.soloStyle).toBe('momentum');
+    expect(state.heroes[0].cooldowns[0]).toBe(0);
   });
 
   test('Combo Detonate multiplies damage and clears primed tag', () => {
@@ -174,6 +211,7 @@ describe('LOOPBOUND engine determinism & invariants', () => {
     const raw = exportSaveJson(root);
     const restored = importSaveJson(raw);
     expect(restored).not.toBeNull();
+    expect(restored!.activeMode).toBe('solo');
     expect(restored!.slots.party.heroes[0].name).toBe('Rogue');
     expect(restored!.slots.party.heroes[3].name).toBe('Wizard');
   });

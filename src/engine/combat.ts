@@ -64,11 +64,24 @@ export function getSkillCooldown(
   const prog = getSkillSkillProgress(unit, skillIndex);
   const perks = getActivePerks(def, prog);
   let cd = def.cooldown;
+
+  // Solo combat styles override base cooldowns for crisp feel comparison
+  if (state.mode === 'solo') {
+    const isMomentum = (state.soloStyle || 'momentum') === 'momentum';
+    if (unit.isSoloHero) {
+      if (skillIndex === 0) cd = isMomentum ? 1.8 : 2.9; // Blade
+      else if (skillIndex === 1) cd = isMomentum ? 2.8 : 3.0; // Parry
+      else if (skillIndex === 2) cd = isMomentum ? 2.5 : 4.0; // Relic
+    } else if (unit.isCompanion) {
+      cd = isMomentum ? 2.7 : 4.2; // Companion
+    }
+  }
+
   for (const p of perks) {
     if (p.effect.cdMult) cd *= p.effect.cdMult;
   }
   const hasteMult = 1 + state.meta.upgrades.haste * 0.09;
-  return Math.max(1.8, cd / hasteMult);
+  return Math.max(1.2, cd / hasteMult);
 }
 
 export function canCastSkill(
@@ -82,7 +95,13 @@ export function canCastSkill(
   if (!skill) return false;
   if (state.mode === 'party' && unit.mp < skill.mpCost) return false;
 
-  // Parry in Solo can always be reacted immediately (if off cooldown in RT, or always ready in ATB except 2.2s guard lock)
+  const isParry = state.mode === 'solo' && skill.roles.includes('parry');
+  // In Momentum mode, non-Parry skills respect a crisp 0.55s tap rhythm GCD (Parry is always instant!)
+  if (state.mode === 'solo' && state.soloStyle === 'momentum' && !isParry && state.gcdTimer > 0) {
+    return false;
+  }
+
+  // Parry in Solo can always be reacted immediately (if off cooldown in RT, or always ready in ATB except lock)
   if (state.cadence === 'atb') {
     if (skill.atbCost > 0 && unit.atb < skill.atbCost) return false;
     if (skill.atbCost === 0 && (unit.cooldowns[skillIndex] || 0) > 0) return false;
@@ -163,8 +182,14 @@ function dealDamageToEnemy(
   const mitigation = 100 / (100 + enemy.def * 1.4);
   dmg *= mitigation;
 
-  // Boss armor heavily rewards Stagger, Interrupts, Parries & Setup->Detonate combos!
-  if (enemy.isBoss && !options.ignoreBossDr) {
+  // Boss armor plates & stagger heavily reward breaking plates + 1->2->3 combo chains!
+  if (enemy.isBoss && state.mode === 'solo' && enemy.maxArmorPlates > 0) {
+    if (enemy.staggerTimer > 0) {
+      dmg *= 1.45; // stacks with getEffectiveEnemyDmgMult's 1.75 => ~2.5x stagger beatdown!
+    } else if (enemy.armorPlates > 0 && !options.label?.includes('BOOM') && !options.label?.includes('COUNTER') && !options.label?.includes('BREAK')) {
+      dmg *= options.isBasic ? 0.28 : 0.62;
+    }
+  } else if (enemy.isBoss && !options.ignoreBossDr) {
     if (options.isBasic) {
       dmg *= enemy.shield > 0 ? 0.2 : enemy.staggerTimer <= 0 ? 0.3 : 0.85;
     }
@@ -266,6 +291,41 @@ function addStagger(state: ModeSaveState, amount: number): void {
   }
 }
 
+function crackArmorPlates(state: ModeSaveState, amount: number): boolean {
+  const enemy = state.enemy;
+  if (!enemy.alive || !enemy.isBoss || enemy.maxArmorPlates <= 0 || enemy.staggerTimer > 0) {
+    return false;
+  }
+  if (enemy.armorPlates <= 0) return false;
+  const prev = enemy.armorPlates;
+  enemy.armorPlates = Math.max(0, Number((enemy.armorPlates - amount).toFixed(2)));
+  if (enemy.armorPlates <= 0 && prev > 0) {
+    enemy.armorPlates = 0;
+    enemy.staggerMeter = 0;
+    enemy.staggerTimer = 4.6;
+    enemy.bossMoveCooldown = Math.max(enemy.bossMoveCooldown, 5.8);
+    if (enemy.telegraph && enemy.telegraph.move.interruptable) {
+      enemy.telegraph = null;
+      state.sessionStats.interrupts += 1;
+    }
+    // Slash all cooldowns for a joyous 4.6s rushdown & prime FREE 3·BOOM!
+    for (const h of state.heroes) {
+      h.cooldowns = h.cooldowns.map((c) => c * 0.25);
+    }
+    if (state.mode === 'solo') {
+      state.comboStep = 2;
+      state.comboTimer = 7.0;
+      if (state.heroes[0]) state.heroes[0].cooldowns[0] = 0;
+    }
+    pushEvent(state, 'plateBreak', 'enemy', {
+      label: 'ARMOR SHATTERED!',
+      color: '#ffe07d',
+    });
+    return true;
+  }
+  return false;
+}
+
 function triggerInterrupt(
   state: ModeSaveState,
   unit: HeroUnitState,
@@ -309,8 +369,7 @@ function triggerPerfectParry(state: ModeSaveState, hero: HeroUnitState, rng: () 
   const enemy = state.enemy;
   const moveName = enemy.telegraph?.move.name || 'ATTACK';
   enemy.telegraph = null;
-  enemy.staggerTimer = Math.max(enemy.staggerTimer, 3.2);
-  enemy.bossMoveCooldown = Math.max(enemy.bossMoveCooldown, 5.0);
+  enemy.bossMoveCooldown = Math.max(enemy.bossMoveCooldown, 5.4);
   hero.parryPerfectTimer = 0;
   hero.parryStanceTimer = 0;
   state.courage = Math.min(100, state.courage + 35);
@@ -345,7 +404,16 @@ function triggerPerfectParry(state: ModeSaveState, hero: HeroUnitState, rng: () 
   }
   applyEnemyStatus(enemy, 'EXPOSE', 8, 1, hero.uid);
 
-  const counterMult = 4.6 + reflectBonus + (parryProg.level - 1) * 0.3;
+  // Crack 2 armor plates & skip straight to Step 3: BOOM! with Blade ready immediately!
+  const shattered = crackArmorPlates(state, 2);
+  if (!shattered) {
+    enemy.staggerTimer = Math.max(enemy.staggerTimer, 2.2);
+  }
+  state.comboStep = 2;
+  state.comboTimer = 7.0;
+  hero.cooldowns[0] = 0;
+
+  const counterMult = 3.2 + reflectBonus + (parryProg.level - 1) * 0.28;
   const counterDmg = hero.atk * counterMult * getSurgeSkillMult(state) * (0.94 + rng() * 0.14);
   dealDamageToEnemy(state, counterDmg, hero.name, {
     isBasic: false,
@@ -545,24 +613,75 @@ export function executeSkill(
     didInterrupt = triggerInterrupt(state, unit, healOnInterruptPct);
   }
 
-  // Detonate combo check
+  // Set rhythmic GCD in Solo Momentum mode (Parry already returned early above!)
+  if (state.mode === 'solo' && state.soloStyle === 'momentum') {
+    state.gcdTimer = 0.55;
+  }
+
+  // Solo 1->2->3 guided combo chain state BEFORE resolving hit!
+  let soloChainMult = 1;
+  let isMegaBoom = false;
+  if (state.mode === 'solo') {
+    const isBlade = unit.isSoloHero && skillIndex === 0;
+    const isRelic = unit.isSoloHero && skillIndex === 2;
+    const isComp = Boolean(unit.isCompanion);
+    const isMomentum = (state.soloStyle || 'momentum') === 'momentum';
+
+    if (isBlade) {
+      if (state.comboStep === 2) {
+        isMegaBoom = true;
+        soloChainMult = isMomentum ? 1.4 : 1.75;
+      } else if (state.enemy.staggerTimer > 0) {
+        soloChainMult = 1.25; // Stagger rushdown hits hard without consuming chain
+      } else {
+        soloChainMult = 1.0;
+        crackArmorPlates(state, 0.4);
+      }
+    } else if (isRelic) {
+      // Relic is Step 1 (PRIME)
+      crackArmorPlates(state, didInterrupt ? 1.5 : 1);
+      if (state.comboStep === 0) {
+        state.comboStep = 1;
+        state.comboTimer = 7.0;
+        if (state.heroes[1]) {
+          state.heroes[1].cooldowns[0] = Math.max(0, (state.heroes[1].cooldowns[0] || 0) - 1.2);
+        }
+      } else if (state.comboStep === 1) {
+        state.comboStep = 2;
+        state.comboTimer = 7.0;
+        if (state.heroes[0]) state.heroes[0].cooldowns[0] = 0;
+      }
+    } else if (isComp) {
+      // Companion is Step 2 (CRACK)
+      crackArmorPlates(state, 1);
+      if (state.comboStep === 1) {
+        state.comboStep = 2;
+        state.comboTimer = 7.0;
+        if (state.heroes[0]) state.heroes[0].cooldowns[0] = 0; // SNAP Blade ready!
+        applyEnemyStatus(state.enemy, 'EXPOSE', 7.5, Math.max(1, unit.atk * 0.4), unit.uid);
+      } else if (state.comboStep === 0) {
+        // Forgiving off-order: still opens Step 1 if Relic is on CD
+        state.comboStep = 1;
+        state.comboTimer = 5.5;
+      }
+    }
+  }
+
+  // Detonate combo check — IMPORTANT: keep the primed tag active *during* damage calculation!
   let detMult = 1;
+  let detonatedIdx = -1;
   let detonatedTag: StatusTag | undefined;
   if (skill.detonatesTags && state.enemy.alive) {
-    const idx = state.enemy.statuses.findIndex((s) => skill.detonatesTags!.includes(s.tag));
-    if (idx >= 0) {
-      detonatedTag = state.enemy.statuses[idx].tag;
-      state.enemy.statuses.splice(idx, 1);
+    detonatedIdx = state.enemy.statuses.findIndex((s) => skill.detonatesTags!.includes(s.tag));
+    if (detonatedIdx >= 0) {
+      detonatedTag = state.enemy.statuses[detonatedIdx].tag;
       detMult = (skill.detonateMult || 1.7) + detonateBonus;
       state.sessionStats.combos += 1;
-      pushEvent(state, 'combo', 'enemy', {
-        label: `DETONATE ${detonatedTag}! x${detMult.toFixed(1)}`,
-        color: '#f7c948',
-      });
     }
   }
 
   // Damage resolution
+  let dealtAmount = 0;
   if (skill.power > 0 && state.enemy.alive) {
     const forgeFocus = 1 + state.forge.focus * 0.18;
     const isBeam =
@@ -574,7 +693,9 @@ export function executeSkill(
     }
     const atkBuff = unit.buffAtkTimer > 0 ? 1 + unit.buffAtkPct : 1;
     const hasMark = hasStatus(state.enemy, 'MARK');
-    const critChance = Math.min(0.95, unit.crit + critBonus + (hasMark ? 0.25 : 0));
+    const critChance = isMegaBoom
+      ? 0.92 // Chain Finishers nearly always crit for maximal satisfaction!
+      : Math.min(0.95, unit.crit + critBonus + (hasMark ? 0.25 : 0));
     const isCrit = unit.guaranteedCrit || rng() < critChance;
     unit.guaranteedCrit = false;
 
@@ -593,23 +714,59 @@ export function executeSkill(
       getSurgeSkillMult(state) *
       atkBuff *
       detMult *
+      soloChainMult *
       courageMult *
       interruptBonus *
       cadenceSkillMult *
       bonusMult *
-      (isBeam ? 1.25 : 1) *
+      (isBeam ? 1.22 : 1) *
       (isCrit ? critMult : 1) *
       (0.93 + rng() * 0.14);
 
-    dealDamageToEnemy(state, raw, unit.name, {
+    dealtAmount = dealDamageToEnemy(state, raw, unit.name, {
       isBasic: false,
       isCrit,
       heroIndex: unit.slotIndex,
-      label: isBeam ? 'BEAM!' : detonatedTag ? 'BOOM!' : skill.shortName.toUpperCase(),
+      label: isMegaBoom
+        ? 'BOOM!'
+        : isBeam
+          ? 'BEAM!'
+          : detonatedTag
+            ? 'DETONATE!'
+            : skill.shortName.toUpperCase(),
       skillIcon: skill.icon,
-      color: isBeam ? '#f7c948' : undefined,
+      color: isMegaBoom || isBeam ? '#ffea80' : undefined,
       ignoreBossDr: true,
     });
+  }
+
+  // Consume detonated tag AFTER damage resolved so EXPOSE/MARK boosted the explosion!
+  if (detonatedIdx >= 0 && state.enemy.statuses[detonatedIdx]?.tag === detonatedTag) {
+    state.enemy.statuses.splice(detonatedIdx, 1);
+  }
+
+  // Emit big explosion visual event & advance Solo chain state
+  if (isMegaBoom) {
+    state.sessionStats.chainsCompleted = (state.sessionStats.chainsCompleted || 0) + 1;
+    state.comboStep = 0;
+    state.comboTimer = 0;
+    // Flow refund into next Relic -> Companion chain!
+    if (state.heroes[0]) state.heroes[0].cooldowns[2] = Math.max(0, (state.heroes[0].cooldowns[2] || 0) - 1.15);
+    if (state.heroes[1]) state.heroes[1].cooldowns[0] = Math.max(0, (state.heroes[1].cooldowns[0] || 0) - 1.15);
+    pushEvent(state, 'megaBoom', 'enemy', {
+      amount: dealtAmount,
+      label: `CHAIN BOOM! ${dealtAmount.toLocaleString()}`,
+      color: '#ffe07d',
+    });
+  } else if (detonatedTag) {
+    pushEvent(state, 'combo', 'enemy', {
+      label: `DETONATE ${detonatedTag}! x${detMult.toFixed(1)}`,
+      color: '#f7c948',
+    });
+  } else if (state.mode === 'solo' && unit.isSoloHero && skillIndex === 0 && state.enemy.staggerTimer <= 0) {
+    // Off-order Blade gently resets combo back to 0
+    state.comboStep = 0;
+    state.comboTimer = 0;
   }
 
   // Apply debuff tags AFTER detonate so setup skills prime the next hit cleanly
@@ -626,7 +783,7 @@ export function executeSkill(
     if (bonusTag) {
       applyEnemyStatus(state.enemy, bonusTag, 8, Math.max(1, unit.atk * 0.35), unit.uid);
     }
-    // Stagger pressure
+    // Stagger pressure (Party & non-plated encounters)
     addStagger(state, (skill.staggerPower || 0) + staggerBonus);
   }
 
@@ -998,8 +1155,19 @@ export function stepCombat(
     }
   }
 
+  if (state.gcdTimer > 0) {
+    state.gcdTimer = Math.max(0, state.gcdTimer - dt);
+  }
+  if (state.comboTimer > 0) {
+    state.comboTimer = Math.max(0, state.comboTimer - dt);
+    if (state.comboTimer === 0) state.comboStep = 0;
+  }
+
   if (enemy.staggerTimer > 0) {
     enemy.staggerTimer = Math.max(0, enemy.staggerTimer - dt);
+    if (enemy.staggerTimer === 0 && enemy.isBoss && enemy.maxArmorPlates > 0 && enemy.armorPlates <= 0) {
+      enemy.armorPlates = enemy.maxArmorPlates;
+    }
   }
 
   // Tick hero timers, ATB / CDs, and auto-battle/idle safety

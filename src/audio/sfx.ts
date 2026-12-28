@@ -69,6 +69,19 @@ class RetroSfx {
     this.beep(1320, 620, 0.2, 'sawtooth', 0.05, 0.05);
   }
 
+  public boom(): void {
+    // Punchy low sub drop + bright retro crunch chord
+    this.beep(160, 42, 0.26, 'sawtooth', 0.1, 0);
+    this.beep(240, 64, 0.2, 'square', 0.07, 0.02);
+    this.beep(660, 990, 0.11, 'triangle', 0.06, 0.04);
+  }
+
+  public plateBreak(): void {
+    this.beep(780, 1560, 0.09, 'square', 0.07, 0);
+    this.beep(1040, 320, 0.18, 'sawtooth', 0.06, 0.04);
+    this.beep(1320, 1760, 0.14, 'triangle', 0.07, 0.09);
+  }
+
   public telegraph(): void {
     this.beep(240, 180, 0.14, 'sawtooth', 0.05, 0);
     this.beep(240, 180, 0.14, 'sawtooth', 0.05, 0.18);

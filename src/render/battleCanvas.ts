@@ -25,13 +25,28 @@ interface Particle {
   maxLife: number;
 }
 
+interface ShockwaveRing {
+  x: number;
+  y: number;
+  r: number;
+  maxR: number;
+  color: string;
+  life: number;
+  maxLife: number;
+  width: number;
+}
+
 export class BattleCanvasRenderer {
   private lastEventId = 0;
   private synced = false;
   private floats: FloatingText[] = [];
   private particles: Particle[] = [];
+  private rings: ShockwaveRing[] = [];
   private shakeTimer = 0;
   private shakeMag = 0;
+  private hitStopTimer = 0;
+  private flashTimer = 0;
+  private flashColor = '#fff6d6';
   private hitFlashEnemy = 0;
   private heroLunge: number[] = [0, 0, 0, 0];
   private enemyLunge = 0;
@@ -73,12 +88,16 @@ export class BattleCanvasRenderer {
         y,
         vx: Math.cos(a) * spd,
         vy: Math.sin(a) * spd - 20,
-        size: Math.random() > 0.5 ? 3 : 2,
+        size: Math.random() > 0.45 ? 3 : 2,
         color,
-        life: 0.32 + Math.random() * 0.25,
-        maxLife: 0.55,
+        life: 0.34 + Math.random() * 0.28,
+        maxLife: 0.62,
       });
     }
+  }
+
+  private spawnRing(x: number, y: number, maxR: number, color: string, width = 3, dur = 0.42): void {
+    this.rings.push({ x, y, r: 6, maxR, color, life: dur, maxLife: dur, width });
   }
 
   private consumeEvent(state: ModeSaveState, ev: CombatVisualEvent): void {
@@ -86,9 +105,14 @@ export class BattleCanvasRenderer {
     const hPos = this.getHeroPos(state, ev.heroIndex ?? 0);
 
     if (ev.kind === 'damage' || ev.kind === 'crit') {
-      this.hitFlashEnemy = ev.kind === 'crit' ? 0.14 : 0.08;
+      const isBoom = ev.label === 'BOOM!';
+      this.hitFlashEnemy = isBoom ? 0.2 : ev.kind === 'crit' ? 0.14 : 0.08;
       if (ev.heroIndex !== undefined) this.heroLunge[ev.heroIndex] = 0.22;
-      if (ev.kind === 'crit') {
+      if (isBoom) {
+        this.shakeTimer = 0.28;
+        this.shakeMag = 6;
+        this.spawnBurst(ePos.x, ePos.y - 28, '#ffe07d', 24, 105);
+      } else if (ev.kind === 'crit') {
         this.shakeTimer = 0.14;
         this.shakeMag = 3;
         this.spawnBurst(ePos.x, ePos.y - 24, ev.color || '#fae08c', 12, 70);
@@ -102,14 +126,52 @@ export class BattleCanvasRenderer {
       const laneOffset = ((recent % 3) - 1) * 18;
       const stackY = (recent % 4) * 10;
       this.pushFloat({
-        x: ePos.x + laneOffset + (Math.random() * 8 - 4),
-        y: ePos.y - (state.enemy.isBoss ? 56 : 36) - stackY,
-        vy: ev.kind === 'crit' ? -44 : -32,
-        text: `${ev.amount}${ev.kind === 'crit' ? '!' : ''}`,
-        color: ev.color || (ev.kind === 'crit' ? '#ffdd5c' : '#fff5de'),
-        scale: ev.kind === 'crit' ? 1.35 : 1,
-        life: 0.9,
-        maxLife: 0.9,
+        x: ePos.x + (isBoom ? 0 : laneOffset + (Math.random() * 8 - 4)),
+        y: ePos.y - (state.enemy.isBoss ? 58 : 38) - (isBoom ? 10 : stackY),
+        vy: isBoom ? -38 : ev.kind === 'crit' ? -44 : -32,
+        text: `${ev.amount}${isBoom ? '!!' : ev.kind === 'crit' ? '!' : ''}`,
+        color: isBoom ? '#fff4b0' : ev.color || (ev.kind === 'crit' ? '#ffdd5c' : '#fff5de'),
+        scale: isBoom ? 1.85 : ev.kind === 'crit' ? 1.35 : 1,
+        life: isBoom ? 1.25 : 0.9,
+        maxLife: isBoom ? 1.25 : 0.9,
+      });
+    } else if (ev.kind === 'megaBoom') {
+      this.hitStopTimer = 0.08;
+      this.flashTimer = 0.12;
+      this.flashColor = '#fff2b8';
+      this.shakeTimer = 0.34;
+      this.shakeMag = 7;
+      this.spawnRing(ePos.x, ePos.y - 30, 72, '#ffe07d', 5, 0.48);
+      this.spawnRing(ePos.x, ePos.y - 30, 48, '#ff7d5c', 3, 0.36);
+      this.spawnBurst(ePos.x, ePos.y - 30, '#ffe07d', 30, 120);
+      this.spawnBurst(ePos.x, ePos.y - 30, '#ff8e52', 16, 90);
+      this.pushFloat({
+        x: 160,
+        y: 52,
+        vy: -14,
+        text: 'CHAIN BOOM!',
+        color: '#ffea80',
+        scale: 1.45,
+        life: 1.35,
+        maxLife: 1.35,
+      });
+    } else if (ev.kind === 'plateBreak') {
+      this.hitStopTimer = 0.075;
+      this.flashTimer = 0.1;
+      this.flashColor = '#e0f7ff';
+      this.shakeTimer = 0.3;
+      this.shakeMag = 6;
+      this.spawnRing(ePos.x, ePos.y - 30, 68, '#80e0ff', 4, 0.45);
+      this.spawnBurst(ePos.x, ePos.y - 30, '#80e0ff', 24, 110);
+      this.pushFloat({
+        x: 160,
+        y: 66,
+        vy: -12,
+        text: 'ARMOR SHATTERED!',
+        color: '#80e0ff',
+        scale: 1.22,
+        life: 1.4,
+        maxLife: 1.4,
       });
     } else if (ev.kind === 'enemyAttack') {
       this.enemyLunge = 0.22;
@@ -154,19 +216,23 @@ export class BattleCanvasRenderer {
         maxLife: 0.95,
       });
     } else if (ev.kind === 'parry') {
+      this.hitStopTimer = 0.065;
+      this.flashTimer = 0.09;
+      this.flashColor = '#fff7d1';
       this.parryRingTimer = 0.45;
-      this.shakeTimer = 0.22;
-      this.shakeMag = 5;
-      this.spawnBurst(hPos.x + 26, hPos.y - 20, '#ffe47a', 20, 95);
+      this.shakeTimer = 0.24;
+      this.shakeMag = 6;
+      this.spawnRing(hPos.x + 26, hPos.y - 20, 58, '#ffe47a', 4, 0.42);
+      this.spawnBurst(hPos.x + 26, hPos.y - 20, '#ffe47a', 22, 98);
       this.pushFloat({
         x: 160,
-        y: 58,
-        vy: -18,
+        y: 56,
+        vy: -16,
         text: 'PERFECT PARRY!',
         color: '#ffe47a',
-        scale: 1.25,
-        life: 1.2,
-        maxLife: 1.2,
+        scale: 1.3,
+        life: 1.25,
+        maxLife: 1.25,
       });
     } else if (ev.kind === 'interrupt' || ev.kind === 'shieldBreak' || ev.kind === 'combo' || ev.kind === 'sync' || ev.kind === 'bossPhase' || ev.kind === 'levelUp' || ev.kind === 'heartPiece') {
       this.shakeTimer = 0.18;
@@ -186,7 +252,7 @@ export class BattleCanvasRenderer {
   }
 
   public render(ctx: CanvasRenderingContext2D, state: ModeSaveState, nowSec: number): void {
-    const dt = this.lastTime === 0 ? 0.016 : Math.min(0.05, Math.max(0.001, nowSec - this.lastTime));
+    const rawDt = this.lastTime === 0 ? 0.016 : Math.min(0.05, Math.max(0.001, nowSec - this.lastTime));
     this.lastTime = nowSec;
 
     // Skip stale saved events on first render, mode switch, or save import
@@ -195,6 +261,7 @@ export class BattleCanvasRenderer {
         state.events.length > 0 ? state.events[state.events.length - 1].id : state.nextEventId;
       this.floats = [];
       this.particles = [];
+      this.rings = [];
       this.synced = true;
     }
 
@@ -206,9 +273,17 @@ export class BattleCanvasRenderer {
       }
     }
 
+    // Hit-stop freezes motion briefly for crunchier explosions
+    let dt = rawDt;
+    if (this.hitStopTimer > 0) {
+      this.hitStopTimer = Math.max(0, this.hitStopTimer - rawDt);
+      dt = rawDt * 0.12;
+    }
+
     // Update timers
-    this.shakeTimer = Math.max(0, this.shakeTimer - dt);
-    this.hitFlashEnemy = Math.max(0, this.hitFlashEnemy - dt);
+    this.shakeTimer = Math.max(0, this.shakeTimer - rawDt);
+    this.flashTimer = Math.max(0, this.flashTimer - rawDt);
+    this.hitFlashEnemy = Math.max(0, this.hitFlashEnemy - rawDt);
     this.enemyLunge = Math.max(0, this.enemyLunge - dt);
     this.beamTimer = Math.max(0, this.beamTimer - dt);
     this.parryRingTimer = Math.max(0, this.parryRingTimer - dt);
@@ -388,16 +463,35 @@ export class BattleCanvasRenderer {
     }
     ctx.globalAlpha = 1;
 
+    // 7b. Expanding shockwave rings (BOOM!, Plate Break, Parry!)
+    for (let i = this.rings.length - 1; i >= 0; i--) {
+      const r = this.rings[i];
+      r.life -= rawDt;
+      if (r.life <= 0) {
+        this.rings.splice(i, 1);
+        continue;
+      }
+      const p = 1 - r.life / r.maxLife;
+      const rad = r.r + p * (r.maxR - r.r);
+      ctx.globalAlpha = Math.max(0, 1 - p);
+      ctx.strokeStyle = r.color;
+      ctx.lineWidth = r.width * (1 - p * 0.5);
+      ctx.beginPath();
+      ctx.arc(Math.round(r.x), Math.round(r.y), Math.round(rad), 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+
     // 8. Floating damage / combo callouts
     ctx.textAlign = 'center';
     for (let i = this.floats.length - 1; i >= 0; i--) {
       const f = this.floats[i];
-      f.life -= dt;
+      f.life -= rawDt;
       if (f.life <= 0) {
         this.floats.splice(i, 1);
         continue;
       }
-      f.y += f.vy * dt;
+      f.y += f.vy * rawDt;
       f.vy *= 0.94;
       const alpha = Math.min(1, (f.life / f.maxLife) * 1.6);
       ctx.globalAlpha = alpha;
@@ -409,6 +503,14 @@ export class BattleCanvasRenderer {
       ctx.fillText(f.text, Math.round(f.x), Math.round(f.y));
     }
     ctx.globalAlpha = 1;
+
+    // 8b. Impact screen flash on Chain Boom / Plate Break / Perfect Parry
+    if (this.flashTimer > 0) {
+      ctx.globalAlpha = Math.min(0.42, this.flashTimer * 4);
+      ctx.fillStyle = this.flashColor;
+      ctx.fillRect(0, 0, 320, 180);
+      ctx.globalAlpha = 1;
+    }
 
     // 9. Focus Slow subtle vignette in ATB Boss Mode
     if (state.focusSlowTimer > 0 && state.cadence === 'atb' && state.enemy.isBoss) {

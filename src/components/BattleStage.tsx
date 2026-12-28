@@ -41,6 +41,31 @@ export function BattleStage({ state, onChallengeBoss }: BattleStageProps) {
       : 0;
   const staggerPct = Math.max(0, Math.min(100, enemy.staggerMeter));
 
+  // Trailing fighting-game style HP ghost bar so big explosions visibly drain chunks!
+  const ghostRef = useRef<{ enemyId: string; pct: number; holdUntil: number }>({
+    enemyId: '',
+    pct: 100,
+    holdUntil: 0,
+  });
+  const nowMs = performance.now();
+  if (ghostRef.current.enemyId !== `${enemy.defId}_${enemy.roomIndex}`) {
+    ghostRef.current = {
+      enemyId: `${enemy.defId}_${enemy.roomIndex}`,
+      pct: hpPct,
+      holdUntil: 0,
+    };
+  } else if (hpPct > ghostRef.current.pct) {
+    ghostRef.current.pct = hpPct;
+    ghostRef.current.holdUntil = 0;
+  } else if (hpPct < ghostRef.current.pct) {
+    if (ghostRef.current.pct - hpPct > 4 && ghostRef.current.holdUntil < nowMs) {
+      ghostRef.current.holdUntil = nowMs + 360;
+    } else if (nowMs >= ghostRef.current.holdUntil) {
+      ghostRef.current.pct = Math.max(hpPct, ghostRef.current.pct - 2.6);
+    }
+  }
+  const ghostPct = Math.max(hpPct, ghostRef.current.pct);
+
   const tele = enemy.telegraph;
   const telePct = tele ? Math.min(100, (tele.elapsed / Math.max(0.1, tele.duration)) * 100) : 0;
   const canShowBossBtn = state.roomIndex === 3 && !enemy.isBoss;
@@ -103,16 +128,47 @@ export function BattleStage({ state, onChallengeBoss }: BattleStageProps) {
           </div>
           <div className="bar-track">
             <div
+              className="bar-fill enemy-ghost"
+              style={{ width: `${ghostPct}%` }}
+            />
+            <div
               className={`bar-fill ${enemy.isBoss ? 'enemy-boss' : 'enemy-hp'}`}
-              style={{ width: `${hpPct}%` }}
+              style={{ width: `${hpPct}%`, position: 'relative' }}
             />
           </div>
+          {enemy.isBoss && enemy.maxArmorPlates > 0 && (
+            <div className="armor-plates-row" aria-label="Boss Armor Plates">
+              {enemy.staggerTimer > 0 ? (
+                <span className="stagger-banner-chip">
+                  ⚡ STAGGERED! {enemy.staggerTimer.toFixed(1)}s — 2.5× DMG
+                </span>
+              ) : (
+                <>
+                  {Array.from({ length: enemy.maxArmorPlates }).map((_, idx) => {
+                    const intact = enemy.armorPlates > idx;
+                    const cracked = intact && enemy.armorPlates < idx + 1;
+                    return (
+                      <span
+                        key={idx}
+                        className={`armor-plate-pip${intact ? (cracked ? ' cracked' : ' intact') : ' broken'}`}
+                      >
+                        🛡
+                      </span>
+                    );
+                  })}
+                  <span className="armor-plates-label">
+                    GUARD {Math.ceil(enemy.armorPlates)}/{enemy.maxArmorPlates}
+                  </span>
+                </>
+              )}
+            </div>
+          )}
           {enemy.shield > 0 && (
             <div className="bar-track thin">
               <div className="bar-fill shield" style={{ width: `${shieldPct}%` }} />
             </div>
           )}
-          {enemy.isBoss && (
+          {enemy.isBoss && enemy.maxArmorPlates <= 0 && (
             <div className="bar-track thin">
               <div className="bar-fill stagger" style={{ width: `${staggerPct}%` }} />
             </div>

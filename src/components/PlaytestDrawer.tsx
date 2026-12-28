@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { CombatCadence, GameMode, ModeSaveState, SimReport } from '../engine/types';
+import type { CombatCadence, ModeSaveState, SimReport, SoloCombatStyle } from '../engine/types';
 import type { PwaUpdaterState } from '../pwa/updater';
 import simReportData from '../sim/report.json';
 
@@ -7,10 +7,9 @@ const report = simReportData as SimReport;
 
 interface PlaytestDrawerProps {
   state: ModeSaveState;
-  activeMode: GameMode;
   pwa: PwaUpdaterState;
   onClose: () => void;
-  onSwitchMode: (mode: GameMode) => void;
+  onSetSoloStyle: (style: SoloCombatStyle) => void;
   onSetCadence: (cadence: CombatCadence) => void;
   onTimeWarp: (hours: number) => void;
   onOpenRedraft: () => void;
@@ -21,10 +20,9 @@ interface PlaytestDrawerProps {
 
 export function PlaytestDrawer({
   state,
-  activeMode,
   pwa,
   onClose,
-  onSwitchMode,
+  onSetSoloStyle,
   onSetCadence,
   onTimeWarp,
   onOpenRedraft,
@@ -35,7 +33,8 @@ export function PlaytestDrawer({
   const [jsonText, setJsonText] = useState('');
   const [importMsg, setImportMsg] = useState('');
 
-  const boss1Rows = report.matrix.filter((m) => m.bossIndex === 0 && m.mode === activeMode);
+  const boss1Rows = report.matrix.filter((m) => m.bossIndex === 0 && m.mode === 'solo');
+  const style = state.soloStyle || 'momentum';
 
   const updateLabel =
     pwa.status === 'update-ready'
@@ -87,7 +86,11 @@ export function PlaytestDrawer({
             <span className="muted-copy" style={{ fontSize: 10 }}>
               v{pwa.currentVersion}
             </span>
-            <span id="pwa-status-text" className="muted-copy" style={{ fontSize: 10, color: pwa.status === 'update-ready' ? '#f5cc66' : undefined }}>
+            <span
+              id="pwa-status-text"
+              className="muted-copy"
+              style={{ fontSize: 10, color: pwa.status === 'update-ready' ? '#f5cc66' : undefined }}
+            >
               {statusText}
             </span>
           </div>
@@ -119,6 +122,66 @@ export function PlaytestDrawer({
               </button>
             )}
           </div>
+        </div>
+
+        {/* Boss Combat Style Toggle (Momentum vs Hybrid!) */}
+        <div className="rpg-panel-inset card" style={{ padding: 8 }}>
+          <div className="pixel-text" style={{ fontSize: 10, color: '#f2cf78' }}>
+            🔥 BOSS COMBAT STYLE (COMPARE LIVE)
+          </div>
+          <div className="mode-switch">
+            <button
+              id="btn-style-momentum"
+              type="button"
+              className={`btn btn-sm${style === 'momentum' ? ' btn-teal' : ''}`}
+              onClick={() => onSetSoloStyle('momentum')}
+            >
+              ⚡ Momentum
+            </button>
+            <button
+              id="btn-style-hybrid"
+              type="button"
+              className={`btn btn-sm${style === 'hybrid' ? ' btn-gold' : ''}`}
+              onClick={() => onSetSoloStyle('hybrid')}
+            >
+              💥 Hybrid Order
+            </button>
+          </div>
+          <p className="muted-copy" style={{ fontSize: 10 }}>
+            {style === 'momentum'
+              ? '⚡ Momentum: snappy 1.8–2.7s CDs, 0.55s tap rhythm (0% dead wait!), rapid 1→2→3 chains (x1.4 MEGA BOOM).'
+              : '💥 Hybrid Order: heavier 2.9–4.2s CDs, deliberate 1→2→3 timing for massive x1.8 MEGA BOOM peaks!'}
+          </p>
+          <div className="divider" />
+          <div className="pixel-text" style={{ fontSize: 9, color: '#a8c2e8' }}>
+            TIMING MODE
+          </div>
+          <div className="mode-switch">
+            <button
+              id="btn-cadence-realtime"
+              type="button"
+              className={`btn btn-sm${state.cadence === 'realtime' ? ' btn-gold' : ''}`}
+              onClick={() => onSetCadence('realtime')}
+            >
+              Real-Time ★ REC
+            </button>
+            <button
+              id="btn-cadence-atb"
+              type="button"
+              className={`btn btn-sm${state.cadence === 'atb' ? ' btn-gold' : ''}`}
+              onClick={() => onSetCadence('atb')}
+            >
+              ATB
+            </button>
+          </div>
+          <button
+            id="btn-open-redraft"
+            type="button"
+            className="btn btn-sm"
+            onClick={onOpenRedraft}
+          >
+            ↻ Switch Spirit Companion
+          </button>
         </div>
 
         {/* Time Warp Playtest Controls */}
@@ -157,67 +220,13 @@ export function PlaytestDrawer({
           </div>
         </div>
 
-        {/* Mode & Cadence Switcher */}
-        <div className="rpg-panel-inset card" style={{ padding: 8 }}>
-          <div className="pixel-text" style={{ fontSize: 10, color: '#f2cf78' }}>
-            COMBAT CADENCE (COMPARE LIVE)
-          </div>
-          <div className="mode-switch">
-            <button
-              id="btn-cadence-atb"
-              type="button"
-              className={`btn btn-sm${state.cadence === 'atb' ? ' btn-gold' : ''}`}
-              onClick={() => onSetCadence('atb')}
-            >
-              ATB {activeMode === 'party' ? '★ REC' : ''}
-            </button>
-            <button
-              id="btn-cadence-realtime"
-              type="button"
-              className={`btn btn-sm${state.cadence === 'realtime' ? ' btn-gold' : ''}`}
-              onClick={() => onSetCadence('realtime')}
-            >
-              Real-Time {activeMode === 'solo' ? '★ REC' : ''}
-            </button>
-          </div>
-          <div className="mode-switch" style={{ marginTop: 4 }}>
-            <button
-              id="btn-drawer-party"
-              type="button"
-              className={`btn btn-sm${activeMode === 'party' ? ' btn-teal' : ''}`}
-              onClick={() => onSwitchMode('party')}
-            >
-              Fourfold Party
-            </button>
-            <button
-              id="btn-drawer-solo"
-              type="button"
-              className={`btn btn-sm${activeMode === 'solo' ? ' btn-teal' : ''}`}
-              onClick={() => onSwitchMode('solo')}
-            >
-              Solo Vow
-            </button>
-          </div>
-          <button
-            id="btn-open-redraft"
-            type="button"
-            className="btn btn-sm"
-            onClick={onOpenRedraft}
-          >
-            ↻ Re-pick {activeMode === 'party' ? 'Party Classes' : 'Companion'}
-          </button>
-        </div>
-
-        {/* Live Simulation Report */}
+        {/* Solo Boss Simulation Summary */}
         <div className="rpg-panel-inset card" style={{ padding: 8 }}>
           <div className="pixel-text" style={{ fontSize: 10, color: '#80e0ff' }}>
-            SIM BENCHMARK · {activeMode.toUpperCase()} (BOSS 1)
+            SIM BENCHMARK · BOSS 1 (CHAIN-BREAK)
           </div>
           <p className="muted-copy" style={{ fontSize: 10 }}>
-            Party Rec: <strong>{report.summary.partyRecommended.toUpperCase()}</strong> (+
-            {report.summary.partyAtbTacticalGainPct}% Tact-vs-Mash) · Solo Rec:{' '}
-            <strong>{report.summary.soloRecommended.toUpperCase()}</strong> (
-            {report.summary.soloActiveVsIdleRatio}x Active-vs-Idle)
+            Both styles fix the old EXPOSE bug, add 3 Armor Plates &amp; Parry→BOOM skips.
           </p>
           <table className="sim-table">
             <thead>
@@ -227,7 +236,7 @@ export function PlaytestDrawer({
                 <th>Win</th>
                 <th>DPS</th>
                 <th>APM</th>
-                <th>Key</th>
+                <th>Parry</th>
               </tr>
             </thead>
             <tbody>
@@ -238,11 +247,7 @@ export function PlaytestDrawer({
                   <td>{r.winRate}%</td>
                   <td>{Math.round(r.avgEffectiveDps)}</td>
                   <td>{Math.round(r.apm)}</td>
-                  <td>
-                    {activeMode === 'party'
-                      ? `${r.combosPerFight}C/${r.syncsPerFight}S`
-                      : `${r.parriesPerFight}P`}
-                  </td>
+                  <td>{r.parriesPerFight}P</td>
                 </tr>
               ))}
             </tbody>
@@ -294,9 +299,12 @@ export function PlaytestDrawer({
             className="btn btn-sm btn-danger"
             onClick={onResetMode}
           >
-            Reset Current Mode Save
+            Reset Save
           </button>
         </div>
+        <p className="muted-copy" style={{ fontSize: 9, textAlign: 'center', opacity: 0.75 }}>
+          Fourfold Party prototype is archived on branch <code>archive/fourfold-party</code>.
+        </p>
       </div>
     </div>
   );

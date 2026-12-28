@@ -26,6 +26,7 @@ import {
   selectDungeonRoom,
   setAutoBattle,
   setCadence,
+  setSoloStyle,
   switchRelic,
   upgradeSkill,
 } from './engine/state';
@@ -41,6 +42,7 @@ import type {
   RelicId,
   ReturnSummary,
   RootSaveData,
+  SoloCombatStyle,
 } from './engine/types';
 
 type TabId = 'battle' | 'heroes' | 'dungeons' | 'hourglass';
@@ -99,7 +101,9 @@ export function App() {
       for (const ev of state.events) {
         if (ev.id <= lastSoundEventRef.current) continue;
         lastSoundEventRef.current = ev.id;
-        if (ev.kind === 'parry') sfx.parry();
+        if (ev.kind === 'megaBoom') sfx.boom();
+        else if (ev.kind === 'plateBreak') sfx.plateBreak();
+        else if (ev.kind === 'parry') sfx.parry();
         else if (ev.kind === 'interrupt' || ev.kind === 'shieldBreak') sfx.interrupt();
         else if (ev.kind === 'telegraph') sfx.telegraph();
         else if (ev.kind === 'victory' && state.roomTransitionTimer > 1) sfx.victory();
@@ -169,6 +173,17 @@ export function App() {
     commit();
   };
 
+  const handleSetSoloStyle = (style: SoloCombatStyle) => {
+    sfx.click();
+    setSoloStyle(state, style);
+    showToast(
+      style === 'momentum'
+        ? '⚡ Momentum: snappy flow (0% wait)!'
+        : '💥 Hybrid: heavier hits (x1.8 MEGA BOOM!)',
+    );
+    commit();
+  };
+
   const handleTimeWarp = (hours: number) => {
     sfx.victory();
     const summary = simulateOfflineReturn(state, hours * 3600);
@@ -196,7 +211,7 @@ export function App() {
           <div className="brand-group">
             <h1 className="brand-title">LOOPBOUND</h1>
             <span className="brand-sub">
-              {root.activeMode === 'party' ? 'Fourfold Party' : 'Solo Vow'} · L{state.meta.loopCount}
+              Solo Vow · L{state.meta.loopCount}
             </span>
           </div>
           <div className="top-stats">
@@ -300,6 +315,9 @@ export function App() {
                     commit();
                   }
                 }}
+                onToggleSoloStyle={() =>
+                  handleSetSoloStyle(state.soloStyle === 'momentum' ? 'hybrid' : 'momentum')
+                }
               />
             </div>
           )}
@@ -365,8 +383,6 @@ export function App() {
           {tab === 'hourglass' && (
             <HourglassTab
               state={state}
-              activeMode={root.activeMode}
-              onSwitchMode={handleSwitchMode}
               onRewind={handleRewind}
               onBuyEchoUpgrade={(id: EchoUpgradeId) => {
                 if (buyEchoUpgrade(state, id)) {
@@ -455,13 +471,9 @@ export function App() {
         {showDrawer && (
           <PlaytestDrawer
             state={state}
-            activeMode={root.activeMode}
             pwa={pwa}
             onClose={() => setShowDrawer(false)}
-            onSwitchMode={(m) => {
-              handleSwitchMode(m);
-              setShowDrawer(false);
-            }}
+            onSetSoloStyle={handleSetSoloStyle}
             onSetCadence={handleSetCadence}
             onTimeWarp={handleTimeWarp}
             onOpenRedraft={() => {
@@ -483,7 +495,7 @@ export function App() {
               );
               lastSoundEventRef.current = 0;
               setShowDrawer(false);
-              showToast('Mode reset cleanly.');
+              showToast('Save reset cleanly.');
               commit();
             }}
           />

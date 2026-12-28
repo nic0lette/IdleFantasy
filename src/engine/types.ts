@@ -1,5 +1,6 @@
 export type GameMode = 'party' | 'solo';
 export type CombatCadence = 'realtime' | 'atb';
+export type SoloCombatStyle = 'momentum' | 'hybrid';
 
 export type ClassId = 'paladin' | 'fighter' | 'rogue' | 'wizard' | 'cleric' | 'ranger';
 export type CompanionId = 'lumina' | 'umbra' | 'bram';
@@ -265,6 +266,8 @@ export interface EnemyUnitState {
   phase: 1 | 2 | 3;
   staggerMeter: number; // 0..100
   staggerTimer: number; // seconds remaining staggered
+  armorPlates: number; // remaining boss guard plates (0..3)
+  maxArmorPlates: number;
   telegraph: TelegraphState | null;
   statuses: ActiveStatus[];
   xpReward: number;
@@ -284,6 +287,8 @@ export type CombatEventKind =
   | 'parry'
   | 'block'
   | 'combo'
+  | 'megaBoom'
+  | 'plateBreak'
   | 'sync'
   | 'telegraph'
   | 'shieldBreak'
@@ -334,6 +339,10 @@ export interface ModeMetaState {
 export interface ModeSaveState {
   mode: GameMode;
   cadence: CombatCadence;
+  soloStyle: SoloCombatStyle;
+  comboStep: 0 | 1 | 2; // 0 = PRIME (Relic), 1 = CRACK (Companion), 2 = BOOM (Blade)
+  comboTimer: number; // seconds left before chain fades
+  gcdTimer: number; // snappy rhythm lockout in momentum mode
   hasDrafted: boolean;
   // Draft selection
   partyClasses: [ClassId, ClassId, ClassId, ClassId];
@@ -389,6 +398,7 @@ export interface ModeSaveState {
     skillsCast: number;
     bossAttempts: number;
     bossWins: number;
+    chainsCompleted?: number;
   };
 }
 
