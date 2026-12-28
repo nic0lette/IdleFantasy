@@ -22,6 +22,7 @@ import {
   choosePerk,
   createInitialModeState,
   cycleRelic,
+  getUnitSkillDefs,
   selectDungeonRoom,
   setAutoBattle,
   setCadence,
@@ -308,13 +309,21 @@ export function App() {
               state={state}
               onUpgradeSkill={(u, s) => {
                 if (upgradeSkill(state, u, s)) {
+                  const unit = state.heroes[u];
+                  const sk = unit ? getUnitSkillDefs(state, unit)[s] : undefined;
+                  const newLv = unit?.skills[s]?.level ?? '?';
                   sfx.click();
+                  showToast(`${sk?.shortName || 'Skill'} → Lv ${newLv} (-1 SP · ${state.skillPoints} left)`);
                   commit();
                 }
               }}
               onChoosePerk={(u, s, tier, choice) => {
                 if (choosePerk(state, u, s, tier, choice)) {
+                  const unit = state.heroes[u];
+                  const sk = unit ? getUnitSkillDefs(state, unit)[s] : undefined;
+                  const perk = sk ? (tier === 'lv3' ? sk.perkLv3[choice] : sk.perkLv6[choice]) : undefined;
                   sfx.heal();
+                  showToast(`Feat: ${perk?.name || 'Equipped'}!`);
                   commit();
                 }
               }}

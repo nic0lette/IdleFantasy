@@ -79,38 +79,89 @@ export function HeroesTab({
           <span className="tag gold">SPD {unit.spd.toFixed(2)}</span>
         </div>
 
+        {/* Live XP bar so background level-ups granting +1 SP are immediately visible */}
+        <div>
+          <div className="row-between" style={{ marginBottom: 3 }}>
+            <span className="muted-copy" style={{ fontSize: 10 }}>
+              XP {Math.floor(state.xp).toLocaleString()} / {state.xpToNext.toLocaleString()}
+            </span>
+            <span className="muted-copy" style={{ fontSize: 10, color: '#f2cf78' }}>
+              Next Lv: +{(state.level + 1) % 3 === 0 ? 2 : 1} SP
+            </span>
+          </div>
+          <div className="bar-track thin">
+            <div
+              className="bar-fill atb"
+              style={{ width: `${Math.min(100, (state.xp / Math.max(1, state.xpToNext)) * 100)}%` }}
+            />
+          </div>
+        </div>
+
         <div className="divider" />
 
         {skills.map((sk, sIdx) => {
           const prog = getSkillSkillProgress(unit, sIdx);
           const canLv = state.skillPoints > 0 && prog.level < 10;
+          const curPct = Math.round((prog.level - 1) * 16);
+          const nextPct = Math.round(prog.level * 16);
+          const nextMilestone =
+            prog.level === 2
+              ? 'Next: Lv 3 Feat!'
+              : prog.level === 5
+                ? 'Next: Lv 6 Feat!'
+                : null;
+          const pendingLv3 = prog.level >= 3 && prog.perkLv3 === undefined;
+          const pendingLv6 = prog.level >= 6 && prog.perkLv6 === undefined;
 
           return (
             <div key={sk.id} className="rpg-panel-inset card" style={{ padding: 8 }}>
               <div className="row-between">
-                <div style={{ minWidth: 0 }}>
+                <div style={{ minWidth: 0, flex: 1 }}>
                   <div className="pixel-text" style={{ fontSize: 10 }}>
                     {sk.icon} {sk.name}{' '}
                     <span style={{ color: '#f2cf78' }}>Lv {prog.level}/10</span>
                   </div>
                   <p className="muted-copy">{sk.desc}</p>
+                  <div className="muted-copy" style={{ fontSize: 10, marginTop: 2, color: '#8ee3d1' }}>
+                    {prog.level >= 10
+                      ? `Power bonus: +${curPct}% (MAX)`
+                      : `Power: +${curPct}% → +${nextPct}%`}
+                    {nextMilestone ? ` · ${nextMilestone}` : ''}
+                    {state.mode === 'solo' && unit.isSoloHero && sIdx === 2
+                      ? ' (shared Relic rank)'
+                      : ''}
+                  </div>
                 </div>
                 <button
                   id={`btn-upgrade-skill-${safeIdx}-${sIdx}`}
                   type="button"
                   className={`btn btn-sm${canLv ? ' btn-gold' : ''}`}
+                  style={{
+                    flexDirection: 'column',
+                    gap: 1,
+                    minWidth: 74,
+                    minHeight: 40,
+                    padding: '4px 8px',
+                  }}
                   disabled={!canLv}
                   onClick={() => onUpgradeSkill(safeIdx, sIdx)}
                 >
-                  {prog.level >= 10 ? 'MAX' : '+1 SP'}
+                  {prog.level >= 10 ? (
+                    <span>MAX</span>
+                  ) : (
+                    <>
+                      <span>LV {prog.level + 1}</span>
+                      <span style={{ fontSize: 8, opacity: 0.9 }}>Cost: 1 SP</span>
+                    </>
+                  )}
                 </button>
               </div>
 
               {/* Lv 3 Subclass Perk */}
               {prog.level >= 3 && (
                 <>
-                  <div className="pixel-text" style={{ fontSize: 8, color: '#80d8ff' }}>
-                    LV 3 FEAT (PICK 1):
+                  <div className="pixel-text" style={{ fontSize: 8, color: pendingLv3 ? '#ffd766' : '#80d8ff' }}>
+                    LV 3 FEAT ({pendingLv3 ? 'PICK 1!' : 'ACTIVE'}):
                   </div>
                   <div className="perk-row">
                     {sk.perkLv3.map((perk, pIdx) => (
@@ -132,8 +183,8 @@ export function HeroesTab({
               {/* Lv 6 Subclass Perk */}
               {prog.level >= 6 && (
                 <>
-                  <div className="pixel-text" style={{ fontSize: 8, color: '#fae08c' }}>
-                    LV 6 FEAT (PICK 1):
+                  <div className="pixel-text" style={{ fontSize: 8, color: pendingLv6 ? '#ffd766' : '#fae08c' }}>
+                    LV 6 FEAT ({pendingLv6 ? 'PICK 1!' : 'ACTIVE'}):
                   </div>
                   <div className="perk-row">
                     {sk.perkLv6.map((perk, pIdx) => (

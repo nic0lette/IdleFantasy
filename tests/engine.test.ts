@@ -115,11 +115,27 @@ describe('LOOPBOUND engine determinism & invariants', () => {
     state.gold = 500;
     expect(upgradeSkill(state, 0, 0)).toBe(true);
     expect(upgradeSkill(state, 0, 0)).toBe(true);
+    expect(state.skillPoints).toBe(3);
     expect(state.heroes[0].skills[0].level).toBe(3);
     expect(choosePerk(state, 0, 0, 'lv3', 1)).toBe(true);
     expect(state.heroes[0].skills[0].perkLv3).toBe(1);
     expect(buyForgeTier(state, 'weapon')).toBe(true);
     expect(state.forge.weapon).toBe(1);
+  });
+
+  test('Solo mode skill upgrades deduct 1 SP cleanly for hero and companion', () => {
+    const solo = createInitialModeState('solo', 0);
+    solo.skillPoints = 2;
+    expect(upgradeSkill(solo, 0, 0)).toBe(true);
+    expect(solo.skillPoints).toBe(1);
+    expect(solo.heroes[0].skills[0].level).toBe(2);
+
+    expect(upgradeSkill(solo, 1, 0)).toBe(true);
+    expect(solo.skillPoints).toBe(0);
+    expect(solo.heroes[1].skills[0].level).toBe(2);
+
+    expect(upgradeSkill(solo, 0, 0)).toBe(false);
+    expect(solo.heroes[0].skills[0].level).toBe(2);
   });
 
   test('Time Loop Prestige preserves Echoes, upgrades, Mastery, and Solo Relics', () => {
